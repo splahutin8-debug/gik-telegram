@@ -62,6 +62,7 @@ jobs:
           mv tgsrc /Users/Shared/telegram-ios
           cd /Users/Shared/telegram-ios
           git fetch --depth 1 origin master && git checkout FETCH_HEAD -- build-system/fake-codesigning && echo 'fresh fake-codesigning'
+          sed -i '' 's/    if expire and expire < datetime.datetime.now():/    if False and expire:/' build-system/bazel-rules/rules_apple/tools/plisttool/plisttool.py && grep -c 'if False and expire' build-system/bazel-rules/rules_apple/tools/plisttool/plisttool.py
           for p in $GITHUB_WORKSPACE/gik/patches/*.patch; do [ -f "$p" ] && git apply "$p" && echo "applied $p"; done || true
 
       - name: Bazel cache
@@ -78,7 +79,6 @@ jobs:
           python3 -u build-system/Make/Make.py \
             --bazelUserRoot=/private/var/tmp/_bazel_gik \
             --cacheDir=/Users/Shared/bazel-cache \
-            --bazelArguments="--//Telegram:disableProvisioningProfiles" \
             build \
             --configurationPath="$RUNNER_TEMP/cfg.json" \
             --codesigningInformationPath=build-system/fake-codesigning \
