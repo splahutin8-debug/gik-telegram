@@ -1,0 +1,94 @@
+name: Build GIK Telegram
+
+on:
+  push:
+    branches: [ main ]
+    paths: [ '.github/workflows/build.yml', 'patches/**', 'config/**' ]
+  workflow_dispatch:
+
+concurrency:
+  group: build
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  TG_REF: 14a2ebfc4632055855d49926e31f2b0c6d6e8edc
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 355
+    steps:
+      - name: Our files
+        uses: actions/checkout@v4
+        with:
+          path: gik
+
+      - name: Telegram-iOS source (13.0.1)
+        uses: actions/checkout@v4
+        with:
+          repository: TelegramMessenger/Telegram-iOS
+          ref: ${{ env.TG_REF }}
+          submodules: recursive
+          fetch-depth: 1
+          path: tgsrc
+
+      - name: Xcode 26.6
+        run: |
+          sudo xcode-select -s /Applications/Xcode_26.6.app/Contents/Developer
+          xcodebuild -version
+
+      - name: API credentials (OIDC from gikpanda server)
+        run: |
+          set +x
+          TOK=$(curl -sf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=gik-ci" | python3 -c 'import json,sys;print(json.load(sys.stdin)["value"])')
+          J=$(curl -sf -H "Authorization: Bearer $TOK" https://ai.gikpanda.com/tg/ci/creds)
+          ID=$(echo "$J" | python3 -c 'import json,sys;print(json.load(sys.stdin)["api_id"])')
+          HASH=$(echo "$J" | python3 -c 'import json,sys;print(json.load(sys.stdin)["api_hash"])')
+          echo "::add-mask::$ID"; echo "::add-mask::$HASH"
+          python3 - "$ID" "$HASH" <<'PY'
+          import json, sys, os
+          c = json.load(open("gik/config/configuration.json"))
+          c["api_id"], c["api_hash"] = sys.argv[1], sys.argv[2]
+          json.dump(c, open(os.environ["RUNNER_TEMP"] + "/cfg.json", "w"))
+          PY
+
+      - name: Canonical source dir + patches
+        run: |
+          sudo mkdir -p /Users/Shared && sudo chown $(whoami) /Users/Shared
+          mv tgsrc /Users/Shared/telegram-ios
+          cd /Users/Shared/telegram-ios
+          for p in $GITHUB_WORKSPACE/gik/patches/*.patch; do [ -f "$p" ] && git apply "$p" && echo "applied $p"; done || true
+
+      - name: Bazel cache
+        uses: actions/cache@v4
+        with:
+          path: /Users/Shared/bazel-cache
+          key: bazel-${{ env.TG_REF }}-${{ github.run_id }}
+          restore-keys: bazel-${{ env.TG_REF }}-
+
+      - name: Build
+        run: |
+          cd /Users/Shared/telegram-ios
+          python3 build-system/Make/ImportCertificates.py --path build-system/fake-codesigning/certs
+          python3 -u build-system/Make/Make.py \
+            --bazelUserRoot=/private/var/tmp/_bazel_gik \
+            --cacheDir=/Users/Shared/bazel-cache \
+            build \
+            --configurationPath="$RUNNER_TEMP/cfg.json" \
+            --codesigningInformationPath=build-system/fake-codesigning \
+            --configuration=release_arm64 \
+            --disableExtensions \
+            --buildNumber=${{ github.run_number }}00
+          mkdir -p $GITHUB_WORKSPACE/out
+          cp bazel-out/applebin_ios-ios_arm*-opt-ST-*/bin/Telegram/Telegram.ipa $GITHUB_WORKSPACE/out/
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Telegram-ipa
+          path: out/Telegram.ipa
+          retention-days: 14
