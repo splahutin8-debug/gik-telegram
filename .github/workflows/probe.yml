@@ -1,0 +1,12 @@
+name: probe
+on: [push, workflow_dispatch]
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26, macos-27, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - run: |
+          sw_vers; ls -d /Applications/Xcode*.app; df -h / | tail -1; sysctl -n hw.ncpu hw.memsize
