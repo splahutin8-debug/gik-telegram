@@ -78,6 +78,7 @@ jobs:
           python3 -u build-system/Make/Make.py \
             --bazelUserRoot=/private/var/tmp/_bazel_gik \
             --cacheDir=/Users/Shared/bazel-cache \
+            --bazelArguments="--//Telegram:disableProvisioningProfiles" \
             build \
             --configurationPath="$RUNNER_TEMP/cfg.json" \
             --codesigningInformationPath=build-system/fake-codesigning \
