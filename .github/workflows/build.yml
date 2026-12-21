@@ -61,6 +61,7 @@ jobs:
           sudo mkdir -p /Users/Shared && sudo chown $(whoami) /Users/Shared
           mv tgsrc /Users/Shared/telegram-ios
           cd /Users/Shared/telegram-ios
+          git fetch --depth 1 origin master && git checkout FETCH_HEAD -- build-system/fake-codesigning && echo 'fresh fake-codesigning'
           for p in $GITHUB_WORKSPACE/gik/patches/*.patch; do [ -f "$p" ] && git apply "$p" && echo "applied $p"; done || true
 
       - name: Bazel cache
